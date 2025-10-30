@@ -22,14 +22,9 @@ public class UsersServlet extends HttpServlet {
 
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
-        // Fetch all student details from the database
-    	System.out.println("yo user ko puge");
+        System.out.println("Fetching all users");
         List<UsersModel> users = dbController.getAllUsers();
-
-        // Set the list of students as an attribute in the request object
         request.setAttribute("users", users);
-
-        // Forward the request to the students.jsp page
         request.getRequestDispatcher("pages/RegisterUser.jsp").forward(request, response);
     }
 }

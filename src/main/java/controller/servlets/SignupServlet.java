@@ -53,10 +53,29 @@ public class SignupServlet extends HttpServlet {
 
         if (password.equals(retypePassword)) {
             UsersModel userModel = new UsersModel(userName, email, location, phone, password, isAdmin,imagePart);
-            String savePath = StringUtils.IMG_DIR_SAVE_PATH;
-            String fileName= userModel.getImageUrlFromPart();
-            if(!fileName.isEmpty() && fileName !=null)
-            	imagePart.write(savePath + fileName);
+         // Define the web-relative path for the images folder
+            String relativeWebPath = "/images"; 
+            
+            // Get the dynamic absolute path on your hard drive where the web app is running
+            // This is the correct replacement for StringUtils.IMG_DIR_SAVE_PATH
+            String savePath = request.getServletContext().getRealPath(relativeWebPath);
+            
+            // Note: getRealPath() might or might not include a trailing File.separator, 
+            // so it's safest to construct the final file path using the File API.
+            
+            String fileName = userModel.getImageUrlFromPart();
+            
+            if(!fileName.isEmpty() && fileName != null) {
+                // Create the directory if it doesn't exist
+                java.io.File fileSaveDir = new java.io.File(savePath);
+                if (!fileSaveDir.exists()) {
+                    fileSaveDir.mkdirs(); // Creates the directory structure
+                }
+                
+                // Construct the full path and write the file
+                java.io.File targetFile = new java.io.File(fileSaveDir, fileName);
+                imagePart.write(targetFile.getAbsolutePath());
+            }
             int result = dbController.addUser(userModel);
 
             switch (result) {

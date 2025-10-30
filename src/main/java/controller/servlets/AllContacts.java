@@ -23,14 +23,9 @@ public class AllContacts extends HttpServlet {
 
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
-        // Fetch all student details from the database
-    	System.out.println("yo user ko puge");
+        System.out.println("Fetching all contacts");
         List<AboutUsModel> contacts = dbController.getAllContacts();
-
-        // Set the list of students as an attribute in the request object
         request.setAttribute("contacts", contacts);
-
-        // Forward the request to the students.jsp page
         request.getRequestDispatcher("pages/allContacts.jsp").forward(request, response);
     }
 }

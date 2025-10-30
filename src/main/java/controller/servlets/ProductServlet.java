@@ -60,11 +60,23 @@ public class ProductServlet extends HttpServlet {
  
         
 		ProductsModel productModel = new ProductsModel(productName,productDescription,productCategory,productPrice,productStock,productModels,productSize,productColor,productDialShape,productCompatibleOs,imagePart);	
-		String savePath = ProductStringUtils.IMG_DIR_SAVE_PATH;
-        String fileName= productModel.getImageUrlFromPart();
-        if(!fileName.isEmpty() && fileName !=null)
-        	imagePart.write(savePath + fileName);
+		String relativeWebPath = "/images";
 		
+		String savePath = request.getServletContext().getRealPath(relativeWebPath);
+		
+		String fileName= productModel.getImageUrlFromPart();
+		
+		if(!fileName.isEmpty() && fileName !=null) {
+            // 3. Create the directory if it doesn't exist (CRITICAL for avoiding exception)
+            java.io.File fileSaveDir = new java.io.File(savePath);
+            if (!fileSaveDir.exists()) {
+                fileSaveDir.mkdirs(); // Creates the directory structure
+            }
+            
+            // 4. Construct the full path and write the file
+            java.io.File targetFile = new java.io.File(fileSaveDir, fileName);
+            imagePart.write(targetFile.getAbsolutePath());
+        }
 		
 		int result = dbController.addProduct(productModel);
 		System.out.println(result);

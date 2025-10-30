@@ -33,18 +33,15 @@ public class OrderServlet extends HttpServlet {
 
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         String email = (String) request.getSession().getAttribute("email");
-    	
-        String userid=dbController.getUserIdByEmail(email);
-        System.out.println("users ko :"+userid);
-        // Fetch users from the database based on the email
+        String userid = dbController.getUserIdByEmail(email);
+        System.out.println("Fetching orders for User ID: " + userid);
+        
         List<OrderModel> order = dbController.displayOrder(userid);
-        System.out.println(order);
-        // Set the users as an attribute in the request object
+        System.out.println("Orders retrieved: " + order);
+        
         request.setAttribute("UserOrder", order);
-
-        // Forward the request to the singleRegisterUser.jsp page
         request.getRequestDispatcher("pages/order.jsp").forward(request, response);     
-    } 
+    }
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         response.setContentType("text/html");
         PrintWriter printOut = response.getWriter();

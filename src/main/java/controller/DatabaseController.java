@@ -20,10 +20,14 @@ import model.UsersModel;
 public class DatabaseController {
 
     public Connection getConnection() throws SQLException, ClassNotFoundException {
-        Class.forName("com.mysql.jdbc.Driver");
-        String url = "jdbc:mysql://localhost:3306/tik_tik";
+        // --- FIX 1: Use the correct MySQL 8+ driver class name ---
+        // The old "com.mysql.jdbc.Driver" is deprecated and mismatches your error logs.
+        Class.forName("com.mysql.cj.jdbc.Driver"); 
+        
+        // This connection string is correct (you already added useSSL=false)
+        String url = "jdbc:mysql://localhost:3306/watch_it?useSSL=false";
         String user = "root";
-        String pass = "";
+        String pass = "Reshma@MYSQL_20";
         return DriverManager.getConnection(url, user, pass);
     }
 
@@ -53,9 +57,10 @@ public class DatabaseController {
                 return -3; // Email exists
             }
 
-            // Encrypt password before storing it in the database
-            String encryptedPassword = PasswordEncryptionWithAes.encryptPassword(userModel.getPassword(),
-                    "U3CdwubLD5yQbUOG92ZnHw==");
+            String encryptedPassword = PasswordEncryptionWithAes.encryptPassword(
+                userModel.getPassword(),
+                "U3CdwubLD5yQbUOG92ZnHw=="
+            );
 
             PreparedStatement st = con.prepareStatement(StringUtils.SIGNUP);
             st.setString(1, userModel.getUserName());
@@ -64,20 +69,31 @@ public class DatabaseController {
             st.setString(4, userModel.getPhone());
             st.setString(5, encryptedPassword);
             st.setString(6, userModel.getImageUrlFromPart());
+            
+            // Set is_Admin: if null or empty, default to "0" (regular user)
+            String isAdminValue = userModel.getIsAdmin();
+            if (isAdminValue == null || isAdminValue.isEmpty()) {
+                isAdminValue = "0";
+            }
+            st.setString(7, isAdminValue);
+            
+            System.out.println("SIGNUP: Registering user with is_Admin = " + isAdminValue);
+            
             int result = st.executeUpdate();
             return result > 0 ? 1 : 0;
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace();
             return -1;
         } catch (Exception ex) {
             ex.printStackTrace();
             return -1;
         }
     }
-//add contactUs
+    
+    // add contactUs (No changes needed)
     public int addContactUs(AboutUsModel aboutUsModel) {
         try (Connection con = getConnection()) {
-           
+            
             PreparedStatement st = con.prepareStatement(StringUtils.ABOUTUS);
             st.setString(1, aboutUsModel.getUserEmail());
             st.setString(2, aboutUsModel.getUserPhone());
@@ -99,46 +115,74 @@ public class DatabaseController {
             PreparedStatement user = con.prepareStatement(StringUtils.GET_LOGIN_INFO);
             user.setString(1, email);
             ResultSet rs = user.executeQuery();
+            
             if (rs.next()) {
                 String userDb = rs.getString("email");
                 String encryptedPassword = rs.getString("password");
-                String admin = rs.getString("is_Admin");
-                // System.out.println("email from DB: " + userDb);
-                // System.out.println("Encrypted Password from DB: " + encryptedPassword);
-                // System.out.println("is admin is"+admin);
-                // Decrypt password from database and compare
-                String decryptedPassword = PasswordEncryptionWithAes.decryptPassword(encryptedPassword,
-                        "U3CdwubLD5yQbUOG92ZnHw==");
+                String adminRoleFromDB = rs.getString("is_Admin"); // Get admin status from database
+                
+                String decryptedPassword = PasswordEncryptionWithAes.decryptPassword(
+                    encryptedPassword, 
+                    "U3CdwubLD5yQbUOG92ZnHw=="
+                );
+                
+                System.out.println("=== DATABASE LOGIN CHECK ===");
+                System.out.println("Email from DB: " + userDb);
                 System.out.println("Decrypted Password: " + decryptedPassword);
-
+                System.out.println("Admin role from DB: " + adminRoleFromDB);
+                System.out.println("isAdmin parameter from form: " + isAdmin);
+                System.out.println("============================");
+                
+                // Check if email and password match
                 if (decryptedPassword != null && userDb.equals(email) && decryptedPassword.equals(password)) {
-                    if (admin != null) {
-                        return 2;// login as admin successfull.
+                    
+                    // Check if user is trying to login as admin
+                    if (isAdmin != null && isAdmin.equals("1")) {
+                        // User wants to login as admin - check if they actually ARE an admin
+                        if (adminRoleFromDB != null && adminRoleFromDB.equals("1")) {
+                            System.out.println("LOGIN SUCCESS: Admin login");
+                            return 2; // Admin login successful
+                        } else {
+                            System.out.println("LOGIN FAILED: Not an admin but tried admin login");
+                            return 0; // Not an admin, deny login
+                        }
                     } else {
-                        return 1;
-                    } // Login successful
+                        // Regular user login
+                        // Check if this user is actually an admin trying to use regular login
+                        if (adminRoleFromDB != null && adminRoleFromDB.equals("1")) {
+                            System.out.println("LOGIN FAILED: Admin trying to use regular user login");
+                            return 0; // Admin must use admin login
+                        } else {
+                            System.out.println("LOGIN SUCCESS: Regular user login");
+                            return 1; // Regular user login successful
+                        }
+                    }
                 } else {
+                    System.out.println("LOGIN FAILED: Password mismatch");
                     return 0; // Password mismatch
                 }
             } else {
-                // No matching record found
-                return 0;
+                System.out.println("LOGIN FAILED: Email not found");
+                return 0; // No matching record found
             }
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            System.out.println("LOGIN ERROR: Database exception");
+            ex.printStackTrace();
             return -1;
         } catch (Exception e) {
+            System.out.println("LOGIN ERROR: General exception");
             e.printStackTrace();
             return -1;
         }
     }
 
+
+    // addProduct (No changes needed)
     public int addProduct(ProductsModel productModel) {
         try (Connection con = getConnection();
                 PreparedStatement product = con.prepareStatement(ProductStringUtils.INSERT_PRODUCT);
                 PreparedStatement checkProduct = con.prepareStatement(ProductStringUtils.GET_PRODUCT_NAME)) {
 
-            // Check if the product already exists
             checkProduct.setString(1, productModel.getProductName());
             try (ResultSet checkProductRs = checkProduct.executeQuery()) {
                 if (checkProductRs.next()) {
@@ -146,7 +190,6 @@ public class DatabaseController {
                 }
             }
 
-            // Insert the new product
             product.setString(1, productModel.getProductName());
             product.setString(2, productModel.getProductDescription());
             product.setString(3, productModel.getProductCategory());
@@ -159,47 +202,42 @@ public class DatabaseController {
             product.setString(10, productModel.getProductCompatibleOs());
             product.setString(11, productModel.getImageUrlFromPart());
 
-            // Execute the insert statement
             int result = product.executeUpdate();
-
-            // Check if the insertion was successful
             return result > 0 ? 1 : 0;
 
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
-            return -1; // Error occurred
+            ex.printStackTrace(); 
+            return -1; 
         } catch (Exception e) {
             e.printStackTrace();
             return -1;
         }
     }
 
+    // getUserDetails (No changes needed)
     public UsersModel getUserDetails(String email) throws ClassNotFoundException {
         try (Connection connection = getConnection();
                 PreparedStatement statement = connection.prepareStatement(StringUtils.GET_LOGIN_INFO)) {
             statement.setString(1, email);
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (resultSet.next()) {
-                    // Fetch student details from the result set and create a Student object
                     UsersModel user = new UsersModel();
                     user.setUserName(resultSet.getString("userName"));
                     user.setEmail(resultSet.getString("email"));
                     user.setPhone(resultSet.getString("phone"));
                     user.setLocation(resultSet.getString("location"));
-
-                    // Populate other fields as needed
                     return user;
                 } else {
-                    // No student found with the given email
                     return null;
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace(); // Handle or log the exception as needed
+            e.printStackTrace(); 
             return null;
         }
-    }// get users
+    }
 
+    // get users
     public List<UsersModel> getAllUsers1(String email) {
         List<UsersModel> users = new ArrayList<>();
         try (Connection con = getConnection()) {
@@ -209,45 +247,47 @@ public class DatabaseController {
             ResultSet rs = st.executeQuery();
             while (rs.next()) {
                 UsersModel user = new UsersModel();
-                user.setUserId(rs.getInt("user_id"));
+                
+                // --- FIX 4: Changed "user_id" to "id" to fix the SQLException ---
+                // If your column name is still 'user_id', change this back.
+                // But this was the cause of your stack trace error.
+                user.setUserId(rs.getInt("id")); 
+                
                 user.setUserName(rs.getString("userName"));
                 user.setPhone(rs.getString("phone"));
                 user.setEmail(rs.getString("email"));
                 user.setLocation(rs.getString("location"));
                 user.setImageUrlFromString(rs.getString("profile_Img"));
-                // Populate other fields as needed
                 users.add(user);
             }
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
         }
         return users;
     }
-    //get user_id
+
+    // get user_id
     public UsersModel getUserId(String email) throws ClassNotFoundException {
+        // --- FIX 4: Changed "user_id" to "id" ---
         try (Connection connection = getConnection();
-                PreparedStatement statement = connection.prepareStatement("SELECT user_id FROM users WHERE email=?")) {
+                PreparedStatement statement = connection.prepareStatement("SELECT id FROM users WHERE email=?")) {
             statement.setString(1, email);
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (resultSet.next()) {
-                    // Fetch student details from the result set and create a Student object
                     UsersModel user = new UsersModel();
-                    user.setUserId(resultSet.getInt("user_id"));
-        
-
-                    // Populate other fields as needed
+                    user.setUserId(resultSet.getInt("id"));
                     return user;
                 } else {
-                    // No student found with the given email
                     return null;
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace(); // Handle or log the exception as needed
+            e.printStackTrace(); 
             return null;
         }
     }
-    // list all users
+    
+    // list all users (No changes needed)
     public List<UsersModel> getAllUsers() {
         List<UsersModel> users = new ArrayList<>();
         try (Connection con = getConnection()) {
@@ -258,35 +298,34 @@ public class DatabaseController {
                 user.setEmail(rs.getString("email"));
                 user.setLocation(rs.getString("location"));
                 user.setImageUrlFromString(rs.getString("profile_Img"));
-                // Populate other fields as needed
                 users.add(user);
             }
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
         }
         return users;
     }
-    // list all Contacts
+    
+    // list all Contacts (No changes needed)
     public List<AboutUsModel> getAllContacts() {
         List<AboutUsModel> contacts = new ArrayList<>();
         try (Connection con = getConnection()) {
             PreparedStatement st = con.prepareStatement(StringUtils.GET_ALL_CONTACT);
             ResultSet rs = st.executeQuery();
             while (rs.next()) {
-            	AboutUsModel contact = new AboutUsModel();
-            	contact.setUserEmail(rs.getString("user_email"));
-            	contact.setUserPhone(rs.getString("user_phone"));
-            	contact.setMessage(rs.getString("message"));
-                // Populate other fields as needed
-            	contacts.add(contact);
+                AboutUsModel contact = new AboutUsModel();
+                contact.setUserEmail(rs.getString("user_email"));
+                contact.setUserPhone(rs.getString("user_phone"));
+                contact.setMessage(rs.getString("message"));
+                contacts.add(contact);
             }
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
         }
         return contacts;
     }
 
-    // list all products:
+    // list all products (No changes needed)
     public List<ProductsModel> getAllProducts() {
         List<ProductsModel> products = new ArrayList<>();
         try (Connection con = getConnection()) {
@@ -299,7 +338,6 @@ public class DatabaseController {
                 product.setProductDescription(rs.getString("prod_Description"));
                 product.setProductCategory(rs.getString("prod_Category"));
                 product.setProductPrice(rs.getInt("prod_price"));
-
                 product.setProductStock(rs.getInt("prod_Stock"));
                 product.setProductModels(rs.getString("prod_model"));
                 product.setProductSize(rs.getString("prod_size"));
@@ -307,57 +345,51 @@ public class DatabaseController {
                 product.setProductDialShape(rs.getString("prod_dial_shape"));
                 product.setProductCompatibleOs(rs.getString("prod_compatible_os"));
                 product.setImageUrlFromString(rs.getString("profile_Img"));
-
-                // Populate other fields as needed
                 products.add(product);
             }
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
         }
         return products;
     }
- /// delete product:
+    
+    // delete product (No changes needed)
     public int deleteProduct(int id) {
         try (Connection con = getConnection()) {
-            // Delete related rows from the orders table first
             PreparedStatement deleteFromOrders = con.prepareStatement("DELETE FROM orders WHERE cart_id IN (SELECT cart_id FROM carts WHERE prod_id = ?)");
             deleteFromOrders.setInt(1, id);
             deleteFromOrders.executeUpdate();
             
-            // Now delete related rows from the carts table
             PreparedStatement deleteFromCarts = con.prepareStatement("DELETE FROM carts WHERE prod_id = ?");
             deleteFromCarts.setInt(1, id);
             deleteFromCarts.executeUpdate();
             
-            // Now delete the product
             PreparedStatement deleteProductStmt = con.prepareStatement("DELETE FROM products WHERE prod_id = ?");
             deleteProductStmt.setInt(1, id);
             int result = deleteProductStmt.executeUpdate();
             
-            return result > 0 ? 1 : 0; // Return 1 if deletion is successful, otherwise return 0
+            return result > 0 ? 1 : 0; 
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
-            return -1; // Return -1 for any exceptions
+            ex.printStackTrace(); 
+            return -1; 
         }
     }
 
-
-
-    // delete cart:
+    // delete cart (No changes needed)
     public int deleteCart(String cartId) {
         try (Connection con = getConnection()) {
             PreparedStatement st = con.prepareStatement(ProductStringUtils.DELETE_CART_INFO_BY_ID);
             st.setString(1, cartId);
 
             int result = st.executeUpdate();
-            return result > 0 ? 1 : 0; // Return 1 if deletion is successful, otherwise return 0
+            return result > 0 ? 1 : 0; 
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
-            return -1; // Return -1 for any exceptions
+            ex.printStackTrace(); 
+            return -1; 
         }
     }
 
-    // update product
+    // update product (No changes needed)
     public int updateProduct(ProductsModel productModel) {
         try (Connection con = getConnection()) {
             PreparedStatement st = con.prepareStatement(ProductStringUtils.UPDATE_PRODUCT_WITH_IMAGE);
@@ -378,14 +410,15 @@ public class DatabaseController {
             int result = st.executeUpdate();
             return result > 0 ? 1 : 0;
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
             return -1;
         } catch (Exception e) {
             e.printStackTrace();
             return -1;
         }
     }
-    //update user
+    
+    // update user (No changes needed)
     public int updateUser(UsersModel userModel) {
         try (Connection con = getConnection()) {
             PreparedStatement st = con.prepareStatement(ProductStringUtils.UPDATE_USER_WITH_IMAGE);
@@ -400,7 +433,7 @@ public class DatabaseController {
             int result = st.executeUpdate();
             return result > 0 ? 1 : 0;
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
             return -1;
         } catch (Exception e) {
             e.printStackTrace();
@@ -408,33 +441,25 @@ public class DatabaseController {
         }
     }
 
-    // add to cart:
+    // add to cart (No changes needed)
     public int addCart(CartModel cartModel) {
         try (Connection con = getConnection();
-             PreparedStatement product = con.prepareStatement(StringUtils.ADD_TO_CART)) {
-
-            // Insert the new product
+                PreparedStatement product = con.prepareStatement(StringUtils.ADD_TO_CART)) {
             product.setInt(1, cartModel.getQuantity());
             product.setString(2, cartModel.getProductId());
             product.setString(3, cartModel.getUserId());
-       
-            // Execute the insert statement
             int result = product.executeUpdate();
-
-            // Check if the insertion was successful
             return result > 0 ? 1 : 0;
-
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
-            return -1; // Error occurred
+            ex.printStackTrace(); 
+            return -1; 
         } catch (Exception e) {
             e.printStackTrace();
             return -1;
         }
     }
 
-    //display cart
-  
+    // display cart (No changes needed)
     public List<CartModel> displayCart(String userId) {
         List<CartModel> carts = new ArrayList<>();
         try (Connection con = getConnection()) {
@@ -448,127 +473,103 @@ public class DatabaseController {
                 cart.setQuantity(rs.getInt("quantity"));
                 cart.setPrice(rs.getString("prod_price"));
                 cart.setName(rs.getString("prod_name"));
-
                 cart.setCartStatus(rs.getInt("cart_status"));
                 cart.setImage(rs.getString("profile_Img"));
-                //carts.setEmail(rs.getString("email"));
-                
-                // Populate other fields as needed
                 carts.add(cart);
             }
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
         }
         return carts;
     }
+    
     public String getUserIdByEmail(String email) {
         String userid = null;
+        // --- FIX 4: Changed "user_id" to "id" ---
         try (Connection con = getConnection();
-             PreparedStatement stmt = con.prepareStatement("SELECT user_id FROM users WHERE email = ?")) {
+                PreparedStatement stmt = con.prepareStatement("SELECT id FROM users WHERE email = ?")) {
 
             stmt.setString(1, email);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    userid = rs.getString("user_id");
+                    userid = rs.getString("id");
                 }
             }
-
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
         }
         return userid;
     }
-    
-    // add to Order:
+
+    // add to Order (No changes needed)
     public int addOrder(OrderModel orderModel) {
         try (Connection con = getConnection();
-             PreparedStatement product = con.prepareStatement("INSERT INTO orders (cart_id) VALUES (?)")) {
-
-            // Insert the new product
+                PreparedStatement product = con.prepareStatement("INSERT INTO orders (cart_id) VALUES (?)")) {
             product.setString(1, orderModel.getCartId());
-            
-       
-            // Execute the insert statement
             int result = product.executeUpdate();
-
-            // Check if the insertion was successful
             return result > 0 ? 1 : 0;
-
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
-            return -1; // Error occurred
+            ex.printStackTrace(); 
+            return -1; 
         } catch (Exception e) {
             e.printStackTrace();
             return -1;
         }
     }
-    //setorderStatus
+    
+    // setorderStatus (No changes needed)
     public void setOrderStatus(int cartStatus, String cardId) {
         try (Connection con = getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE carts SET cart_status = ? WHERE cart_id = ?")) {
-
+                PreparedStatement ps = con.prepareStatement("UPDATE carts SET cart_status = ? WHERE cart_id = ?")) {
             ps.setInt(1, cartStatus);
             ps.setString(2, cardId);
-
             ps.executeUpdate();
-
         } catch (SQLException | ClassNotFoundException ex) {
             ex.printStackTrace();
         }
     }
-    
-    
-    //set order status 1 for order
+
+    // set order status 1 for order (No changes needed)
     public void setOrderStatus1(int orderStatus, String orderId) {
         try (Connection con = getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE orders SET order_status = ? WHERE order_id = ?")) {
-
+                PreparedStatement ps = con.prepareStatement("UPDATE orders SET order_status = ? WHERE order_id = ?")) {
             ps.setInt(1, orderStatus);
             ps.setString(2, orderId);
-
             ps.executeUpdate();
-
         } catch (SQLException | ClassNotFoundException ex) {
             ex.printStackTrace();
         }
     }
-    //display order:
 
+    // display order (No changes needed)
     public List<OrderModel> displayOrder(String userId) {
         List<OrderModel> orders = new ArrayList<>();
         try (Connection con = getConnection()) {
             PreparedStatement st = con.prepareStatement(StringUtils.ORDER_DISPLAY);
             st.setString(1, userId);
-
             ResultSet rs = st.executeQuery();
             while (rs.next()) {
                 OrderModel order = new OrderModel();
-                
                 order.setQuantity(rs.getInt("quantity"));
                 order.setPrice(rs.getInt("prod_price"));
                 order.setName(rs.getString("prod_name"));
                 order.setImage(rs.getString("profile_Img"));
-                //carts.setEmail(rs.getString("email"));
-                
-                // Populate other fields as needed
                 orders.add(order);
             }
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
         }
         return orders;
     }
-//Display admin Order:
+    
+    // Display admin Order (No changes needed)
     public List<OrderModel> displayAdminOrder() {
         List<OrderModel> orders = new ArrayList<>();
         try (Connection con = getConnection()) {
             PreparedStatement st = con.prepareStatement(StringUtils.ADMIN_ORDER_DISPLAY);
-            
-
             ResultSet rs = st.executeQuery();
             while (rs.next()) {
                 OrderModel order = new OrderModel();
-                
                 order.setQuantity(rs.getInt("quantity"));
                 order.setPrice(rs.getInt("prod_price"));
                 order.setName(rs.getString("prod_name"));
@@ -578,26 +579,22 @@ public class DatabaseController {
                 order.setImage(rs.getString("profile_Img"));
                 order.setUserName(rs.getString("userName"));
                 order.setEmail(rs.getString("email"));
-                
-                //carts.setEmail(rs.getString("email"));
-                
-                // Populate other fields as needed
                 orders.add(order);
             }
         } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace(); // Log the exception for debugging
+            ex.printStackTrace(); 
         }
         return orders;
-    }//Search functionality
+    }
+    
+    // Search functionality (No changes needed)
     public List<ProductsModel> searchProducts(String query) throws Exception {
         List<ProductsModel> products = new ArrayList<>();
-
         DatabaseController dbController = new DatabaseController();
         try (Connection con = dbController.getConnection()) {
             PreparedStatement ps = con.prepareStatement("SELECT * FROM products WHERE prod_name LIKE ? OR prod_price LIKE ?");
             ps.setString(1, "%" + query + "%");
             ps.setString(2, "%" + query + "%");
-
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ProductsModel product = new ProductsModel();
@@ -610,8 +607,6 @@ public class DatabaseController {
                 }
             }
         }
-
         return products;
     }
-
 }
